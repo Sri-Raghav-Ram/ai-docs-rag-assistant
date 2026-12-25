@@ -7,6 +7,31 @@
 </head>
 <body style="font-family: system-ui, sans-serif; max-width: 600px; margin: 4rem auto; padding: 0 1rem;">
   <h1>AI Docs RAG Assistant</h1>
-  <p>Live on Vercel — Day 1 deployment complete.</p>
+  <input id="q" type="text" placeholder="Ask a question..." style="width: 70%; padding: 0.5rem;" />
+  <button id="send" style="padding: 0.5rem 1rem;">Ask</button>
+  <p id="status"></p>
+  <pre id="out"></pre>
+
+  <script>
+    const API_URL = "https://https://dashboard.render.com/web/srv-dcn7t0740ujc73agroc0/deploys/dep-dcn7t0n40ujc73agrps0?r=2026-12-25%4014%3A31%3A34%7E2026-12-25%4014%3A34%3A27/ask";
+    document.getElementById("send").addEventListener("click", async () => {
+      const question = document.getElementById("q").value.trim();
+      if (!question) return;
+      document.getElementById("status").textContent = "Waking server / waiting...";
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question })
+        });
+        const data = await res.json();
+        document.getElementById("status").textContent = "";
+        document.getElementById("out").textContent = data.answer;
+      } catch (err) {
+        document.getElementById("status").textContent = "Request failed";
+        document.getElementById("out").textContent = String(err);
+      }
+    });
+  </script>
 </body>
 </html>
