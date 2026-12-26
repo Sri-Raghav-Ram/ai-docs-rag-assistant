@@ -59,7 +59,7 @@ def ask(req: AskRequest):
         "match_documents",
         {
             "query_embedding": query_vec,
-            "match_threshold": 0.5,
+            "match_threshold": 0.65,
             "match_count": 3,
         },
     ).execute()
