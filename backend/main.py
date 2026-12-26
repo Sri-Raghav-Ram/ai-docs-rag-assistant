@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+import os
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from google import genai
+from google.genai import types
+from pydantic import BaseModel
+from supabase import Client, create_client
 
 app = FastAPI()
 
@@ -12,20 +15,72 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Automatically reads GEMINI_API_KEY from Render's Environment Variables
-client = genai.Client()
+genai_client = genai.Client()
+supabase: Client = create_client(
+    os.environ["SUPABASE_URL"],
+    os.environ["SUPABASE_KEY"],
+)
+
+EMBED_MODEL = "gemini-embedding-001"
+CHAT_MODEL = "gemini-3.5-flash"
+
+
+class IngestRequest(BaseModel):
+    content: str
+    metadata: dict = {}
+
 
 class AskRequest(BaseModel):
     question: str
 
+
+def embed_text(text: str, task_type: str) -> list[float]:
+    res = genai_client.models.embed_content(
+        model=EMBED_MODEL,
+        contents=text,
+        config=types.EmbedContentConfig(task_type=task_type),
+    )
+    return res.embeddings[0].values
+
+
+@app.post("/ingest")
+def ingest(req: IngestRequest):
+    vector = embed_text(req.content, "RETRIEVAL_DOCUMENT")
+    supabase.table("documents").insert(
+        {"content": req.content, "metadata": req.metadata, "embedding": vector}
+    ).execute()
+    return {"status": "inserted"}
+
+
 @app.post("/ask")
 def ask(req: AskRequest):
+    query_vec = embed_text(req.question, "RETRIEVAL_QUERY")
+    matches = supabase.rpc(
+        "match_documents",
+        {
+            "query_embedding": query_vec,
+            "match_threshold": 0.5,
+            "match_count": 3,
+        },
+    ).execute()
+
+    rows = matches.data or []
+    context = "\n\n".join(r["content"] for r in rows) or "No matching notes found."
+
     prompt = (
-        "Explain the following topic clearly, in detail, and in "
-        f"easy-to-understand language:\n\n{req.question}"
+        "Answer using the context below when relevant. If the context does not "
+        "cover it, say so briefly and answer clearly.\n\n"
+        f"Context:\n{context}\n\nQuestion:\n{req.question}"
     )
-    response = client.models.generate_content(
-        model="gemini-3.5-flash",
-        contents=prompt,
-    )
-    return {"answer": response.text}
+
+    try:
+        response = genai_client.models.generate_content(
+            model=CHAT_MODEL,
+            contents=prompt,
+        )
+        return {
+            "answer": response.text,
+            "sources_used": len(rows),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
