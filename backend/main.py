@@ -65,11 +65,18 @@ def ask(req: AskRequest):
     ).execute()
 
     rows = matches.data or []
-    context = "\n\n".join(r["content"] for r in rows) or "No matching notes found."
+    if not rows:
+        return {
+            "answer": "I couldn't find any relevant information in your ingested notes for this question.",
+            "sources_used": 0,
+        }
+
+    context = "\n\n".join(r["content"] for r in rows)
 
     prompt = (
-        "Answer using the context below when relevant. If the context does not "
-        "cover it, say so briefly and answer clearly.\n\n"
+        "Answer the question using ONLY the context below. "
+        "If the context does not contain the answer, reply strictly with: "
+        "'I couldn't find this in your notes.' Do not use outside knowledge.\n\n"
         f"Context:\n{context}\n\nQuestion:\n{req.question}"
     )
 
