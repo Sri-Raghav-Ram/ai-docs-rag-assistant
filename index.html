@@ -4,13 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Docs RAG Assistant</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    #out {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.6;
+      margin-top: 1rem;
+    }
+    #out p {
+      margin: 0 0 0.75rem;
+    }
+    #sources {
+      color: #555;
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+    }
+  </style>
 </head>
 <body style="font-family: system-ui, sans-serif; max-width: 600px; margin: 4rem auto; padding: 0 1rem;">
   <h1>AI Docs RAG Assistant</h1>
   <input id="q" type="text" placeholder="Ask a question..." style="width: 70%; padding: 0.5rem;" />
   <button id="send" style="padding: 0.5rem 1rem;">Ask</button>
   <p id="status"></p>
-  <pre id="out"></pre>
+  <div id="out"></div>
+  <p id="sources"></p>
 
   <script>
     const API_URL = "https://ai-docs-rag-assistant.onrender.com/ask";
@@ -18,6 +36,7 @@
       const question = document.getElementById("q").value.trim();
       if (!question) return;
       document.getElementById("status").textContent = "Waking server / waiting...";
+      document.getElementById("sources").textContent = "";
       try {
         const res = await fetch(API_URL, {
           method: "POST",
@@ -26,7 +45,10 @@
         });
         const data = await res.json();
         document.getElementById("status").textContent = "";
-        document.getElementById("out").textContent = data.answer;
+        document.getElementById("out").innerHTML = marked.parse(data.answer || "");
+        if (typeof data.sources_used === "number") {
+          document.getElementById("sources").textContent = `Sources used: ${data.sources_used}`;
+        }
       } catch (err) {
         document.getElementById("status").textContent = "Request failed";
         document.getElementById("out").textContent = String(err);
