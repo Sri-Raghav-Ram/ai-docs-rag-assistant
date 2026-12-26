@@ -44,6 +44,21 @@
           body: JSON.stringify({ question })
         });
         const data = await res.json();
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          document.getElementById("status").textContent = `Error ${res.status}`;
+          document.getElementById("out").textContent = data.detail || JSON.stringify(data);
+          return;
+        }
+
+        document.getElementById("status").textContent = "";
+        document.getElementById("out").innerHTML = marked.parse(data.answer || "");
         document.getElementById("status").textContent = "";
         document.getElementById("out").innerHTML = marked.parse(data.answer || "");
         if (typeof data.sources_used === "number") {
