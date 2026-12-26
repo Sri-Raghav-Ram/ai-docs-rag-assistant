@@ -25,7 +25,7 @@ def ask(req: AskRequest):
         f"easy-to-understand language:\n\n{req.question}"
     )
     response = client.models.generate_content(
-        model="gemini-3.8-flash",
+        model="gemini-3.5-flash",
         contents=prompt,
     )
     return {"answer": response.text}
