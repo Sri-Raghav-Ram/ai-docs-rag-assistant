@@ -24,6 +24,13 @@
 </head>
 <body style="font-family: system-ui, sans-serif; max-width: 600px; margin: 4rem auto; padding: 0 1rem;">
   <h1>AI Docs RAG Assistant</h1>
+
+  <div style="margin-bottom: 1rem;">
+    <input id="docFile" type="file" accept=".txt,.md,.pdf" />
+    <button id="uploadBtn" type="button" style="padding: 0.4rem 0.8rem;">Upload File</button>
+    <span id="uploadStatus" style="margin-left: 0.5rem; color: #555; font-size: 0.9rem;"></span>
+  </div>
+
   <input id="q" type="text" placeholder="Ask a question..." style="width: 70%; padding: 0.5rem;" />
   <button id="send" style="padding: 0.5rem 1rem;">Ask</button>
   <p id="status"></p>
@@ -31,19 +38,42 @@
   <p id="sources"></p>
 
   <script>
-    const API_URL = "https://ai-docs-rag-assistant.onrender.com/ask";
+    const BASE_URL = "https://ai-docs-rag-assistant.onrender.com";
+    const API_URL = `${BASE_URL}/ask`;
+
+    document.getElementById("uploadBtn").addEventListener("click", async () => {
+      const input = document.getElementById("docFile");
+      const file = input.files?.[0];
+      if (!file) return;
+
+      const statusEl = document.getElementById("uploadStatus");
+      statusEl.textContent = "Uploading & indexing...";
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const res = await fetch(`${BASE_URL}/ingest-file`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.textContent = `Upload failed (${res.status}): ${data.detail || ""}`;
+          return;
+        }
+        statusEl.textContent = `Indexed ${data.filename} (${data.chunks_added} chunks)`;
+      } catch (err) {
+        statusEl.textContent = `Upload error: ${err}`;
+      }
+    });
+
     document.getElementById("send").addEventListener("click", async () => {
       const question = document.getElementById("q").value.trim();
       if (!question) return;
       document.getElementById("status").textContent = "Waking server / waiting...";
       document.getElementById("sources").textContent = "";
       try {
-        const res = await fetch(API_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question })
-        });
-        const data = await res.json();
         const res = await fetch(API_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -57,8 +87,6 @@
           return;
         }
 
-        document.getElementById("status").textContent = "";
-        document.getElementById("out").innerHTML = marked.parse(data.answer || "");
         document.getElementById("status").textContent = "";
         document.getElementById("out").innerHTML = marked.parse(data.answer || "");
         if (typeof data.sources_used === "number") {
