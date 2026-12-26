@@ -1,9 +1,11 @@
+import io
 import os
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
+from pypdf import PdfReader
 from supabase import Client, create_client
 
 app = FastAPI()
@@ -43,6 +45,34 @@ def embed_text(text: str, task_type: str) -> list[float]:
     return res.embeddings[0].values
 
 
+def extract_text_from_upload(filename: str, raw_bytes: bytes) -> str:
+    lower = (filename or "").lower()
+    if lower.endswith(".pdf"):
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        return "\n\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    if lower.endswith((".txt", ".md")):
+        return raw_bytes.decode("utf-8", errors="replace").strip()
+    raise HTTPException(
+        status_code=400,
+        detail="Unsupported file type. Upload a .txt, .md, or .pdf file.",
+    )
+
+
+def chunk_text(text: str, chunk_size: int = 800, overlap: int = 120) -> list[str]:
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return []
+    chunks = []
+    start = 0
+    while start < len(cleaned):
+        end = start + chunk_size
+        chunks.append(cleaned[start:end])
+        if end >= len(cleaned):
+            break
+        start = max(0, end - overlap)
+    return chunks
+
+
 @app.post("/ingest")
 def ingest(req: IngestRequest):
     vector = embed_text(req.content, "RETRIEVAL_DOCUMENT")
@@ -50,6 +80,40 @@ def ingest(req: IngestRequest):
         {"content": req.content, "metadata": req.metadata, "embedding": vector}
     ).execute()
     return {"status": "inserted"}
+
+
+@app.post("/ingest-file")
+async def ingest_file(file: UploadFile = File(...)):
+    raw_bytes = await file.read()
+    text = extract_text_from_upload(file.filename or "", raw_bytes)
+    chunks = chunk_text(text)
+    if not chunks:
+        raise HTTPException(
+            status_code=400,
+            detail="No extractable text found in the uploaded file.",
+        )
+
+    rows_to_insert = []
+    for idx, chunk in enumerate(chunks):
+        vector = embed_text(chunk, "RETRIEVAL_DOCUMENT")
+        rows_to_insert.append(
+            {
+                "content": chunk,
+                "metadata": {"source": file.filename, "chunk": idx},
+                "embedding": vector,
+            }
+        )
+
+    try:
+        supabase.table("documents").insert(rows_to_insert).execute()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {
+        "status": "ingested",
+        "filename": file.filename,
+        "chunks_added": len(rows_to_insert),
+    }
 
 
 @app.post("/ask")
